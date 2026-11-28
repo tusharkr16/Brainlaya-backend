@@ -122,7 +122,7 @@ test("delete is blocked for a teacher when the course has active enrollments", a
   const admin = await createAdmin();
   const courseId = await createApprovedCourse(teacher.token, admin.token);
 
-  await request(app()).post("/api/enrollments").set("Authorization", `Bearer ${student.token}`).send({ courseId });
+  await request(app()).post("/api/payments/checkout").set("Authorization", `Bearer ${student.token}`).send({ courseId });
 
   const blocked = await request(app()).delete(`/api/courses/${courseId}`).set("Authorization", `Bearer ${teacher.token}`);
   assert.equal(blocked.status, 409);
@@ -132,4 +132,27 @@ test("delete is blocked for a teacher when the course has active enrollments", a
 
   const list = await request(app()).get("/api/courses");
   assert.equal(list.body.data.length, 0);
+});
+
+test("paid courses enroll only through checkout, which records a payment", async () => {
+  const teacher = await signupAndLogin("teacher");
+  const student = await signupAndLogin("student");
+  const admin = await createAdmin();
+  const courseId = await createApprovedCourse(teacher.token, admin.token);
+  const auth = ["Authorization", `Bearer ${student.token}`];
+
+  const direct = await request(app()).post("/api/enrollments").set(...auth).send({ courseId });
+  assert.equal(direct.status, 402);
+
+  const paid = await request(app()).post("/api/payments/checkout").set(...auth).send({ courseId, method: "upi" });
+  assert.equal(paid.status, 201);
+  assert.equal(paid.body.data.payment.amount, courseBody.price);
+
+  const mine = await request(app()).get("/api/enrollments/mine").set(...auth);
+  assert.equal(mine.body.data.length, 1);
+  const history = await request(app()).get("/api/payments/mine").set(...auth);
+  assert.equal(history.body.data.length, 1);
+
+  const again = await request(app()).post("/api/payments/checkout").set(...auth).send({ courseId });
+  assert.equal(again.status, 409);
 });

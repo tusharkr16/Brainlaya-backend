@@ -43,6 +43,7 @@ app.use("/api/uploads", uploadRoutes);
 app.use("/api/schedule", scheduleRoutes);
 app.use("/api/notes", noteRoutes);
 app.use("/api/assignments", assignmentRoutes);
+app.use("/api/payments", require("./routes/payment.routes"));
 
 app.use(notFound);
 app.use(errorHandler);

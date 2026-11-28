@@ -6,6 +6,8 @@ const env = require("../config/env");
 const Course = require("../models/Course");
 const User = require("../models/User");
 const Enrollment = require("../models/Enrollment");
+const Lesson = require("../models/Lesson");
+const LessonProgress = require("../models/LessonProgress");
 const { requireAuth, requireRole } = require("../middleware/auth");
 const validate = require("../middleware/validate");
 const asyncHandler = require("../utils/asyncHandler");
@@ -46,7 +48,7 @@ router.get(
 
     if (req.query.category) filter.category = String(req.query.category);
     if (req.query.q) filter.$text = { $search: String(req.query.q) };
-    if (req.query.free === "true") filter.price = null;
+    if (req.query.free === "true") filter.price = { $in: [null, 0] };
     if (req.query.minPrice || req.query.maxPrice) {
       filter.price = { ...filter.price };
       if (req.query.minPrice) filter.price.$gte = Number(req.query.minPrice);
@@ -60,8 +62,11 @@ router.get(
 
     const withCounts = await Promise.all(
       courses.map(async (c) => {
-        const enrollmentCount = await Enrollment.countDocuments({ courseId: c._id, status: "enrolled" });
-        return { ...c.toObject(), enrollmentCount };
+        const [enrollmentCount, lessonCount] = await Promise.all([
+          Enrollment.countDocuments({ courseId: c._id, status: "enrolled" }),
+          Lesson.countDocuments({ courseId: c._id }),
+        ]);
+        return { ...c.toObject(), enrollmentCount, lessonCount };
       })
     );
 
@@ -247,7 +252,18 @@ router.get(
       .populate("studentId", "name email avatar")
       .sort({ enrolledAt: -1 });
 
-    res.json({ success: true, message: "OK", data: enrollments });
+    // Completed-lesson count per student, in one query.
+    const [totalLessons, done] = await Promise.all([
+      Lesson.countDocuments({ courseId: course._id }),
+      LessonProgress.aggregate([{ $match: { courseId: course._id } }, { $group: { _id: "$studentId", n: { $sum: 1 } } }]),
+    ]);
+    const doneBy = new Map(done.map((d) => [String(d._id), d.n]));
+    const data = enrollments.map((e) => ({
+      ...e.toObject(),
+      progress: totalLessons ? Math.round(((doneBy.get(String(e.studentId?._id)) || 0) / totalLessons) * 100) : 0,
+    }));
+
+    res.json({ success: true, message: "OK", data });
   })
 );
 

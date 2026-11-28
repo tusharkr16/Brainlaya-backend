@@ -13,6 +13,7 @@ const userSchema = new Schema(
     bio: { type: String, default: null, maxlength: 2000 },
     headline: { type: String, default: null, maxlength: 140 },
     subjects: { type: [String], default: [] },
+    savedCourses: [{ type: Schema.Types.ObjectId, ref: "Course" }],
     languages: { type: [String], default: [] },
     location: { type: String, default: null, maxlength: 140 },
     sessionRate: { type: Number, default: null, min: 0 },

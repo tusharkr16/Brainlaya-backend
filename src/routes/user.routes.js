@@ -106,4 +106,32 @@ router.get(
   })
 );
 
+// Saved ("interested") courses for students.
+router.get(
+  "/me/saved",
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const user = await User.findById(req.user.id).populate({ path: "savedCourses", populate: { path: "teacherId", select: "name avatar" } });
+    res.json({ success: true, message: "OK", data: (user.savedCourses || []).filter((c) => c && c.status === "approved") });
+  })
+);
+
+router.post(
+  "/me/saved/:courseId",
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    await User.updateOne({ _id: req.user.id }, { $addToSet: { savedCourses: req.params.courseId } });
+    res.json({ success: true, message: "Saved" });
+  })
+);
+
+router.delete(
+  "/me/saved/:courseId",
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    await User.updateOne({ _id: req.user.id }, { $pull: { savedCourses: req.params.courseId } });
+    res.json({ success: true, message: "Removed" });
+  })
+);
+
 module.exports = router;

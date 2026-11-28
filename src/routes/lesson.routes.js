@@ -76,6 +76,8 @@ router.get(
         scheduledAt: l.scheduledAt,
         meetingLink: l.meetingLink,
         completed: completedIds.has(l._id.toString()),
+        // the first lesson's video doubles as a free preview on the course page
+        preview: l.order === 0 ? l.videoLink : null,
       };
       return fullAccess ? { ...l.toObject(), completed: base.completed } : base;
     });
