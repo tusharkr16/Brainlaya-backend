@@ -8,6 +8,7 @@ const Course = require("../models/Course");
 const Enrollment = require("../models/Enrollment");
 const LessonProgress = require("../models/LessonProgress");
 const AuditLog = require("../models/AuditLog");
+const Payment = require("../models/Payment");
 const { requireAuth, requireRole } = require("../middleware/auth");
 const validate = require("../middleware/validate");
 const asyncHandler = require("../utils/asyncHandler");
@@ -37,7 +38,7 @@ router.get(
     };
 
     const [courses, total] = await Promise.all([
-      Course.find(filter).sort({ updatedAt: -1 }).skip(skip).limit(limit).populate("teacherId", "name email"),
+      Course.find(filter).sort({ updatedAt: -1 }).skip(skip).limit(limit).populate("teacherId", "name email avatar"),
       Course.countDocuments(filter),
     ]);
 
@@ -55,7 +56,7 @@ router.get(
     if (req.query.includeDeleted !== "true") filter.deletedAt = null;
 
     const [courses, total] = await Promise.all([
-      Course.find(filter).sort({ updatedAt: -1 }).skip(skip).limit(limit).populate("teacherId", "name email"),
+      Course.find(filter).sort({ updatedAt: -1 }).skip(skip).limit(limit).populate("teacherId", "name email avatar"),
       Course.countDocuments(filter),
     ]);
 
@@ -376,18 +377,12 @@ router.get(
         { $project: { _id: 0, name: "$teacher.name", courseCount: 1, totalEnrollments: 1 } },
       ]),
 
-      // Revenue analytics: no payment gateway exists yet, so this is an estimate
-      // (price * active enrollments), not real transaction records.
-      Course.aggregate([
-        { $match: { deletedAt: null, status: "approved" } },
-        { $lookup: { from: "enrollments", localField: "_id", foreignField: "courseId", as: "enrollments" } },
-        {
-          $addFields: {
-            enrollmentCount: { $size: { $filter: { input: "$enrollments", cond: { $eq: ["$$this.status", "enrolled"] } } } },
-          },
-        },
-        { $project: { category: 1, revenue: { $multiply: [{ $ifNull: ["$price", 0] }, "$enrollmentCount"] } } },
-        { $group: { _id: "$category", revenue: { $sum: "$revenue" } } },
+      // Revenue analytics: sum of recorded payments (demo checkout), by course category.
+      Payment.aggregate([
+        { $match: { status: "paid" } },
+        { $lookup: { from: "courses", localField: "courseId", foreignField: "_id", as: "course" } },
+        { $unwind: "$course" },
+        { $group: { _id: "$course.category", revenue: { $sum: "$amount" } } },
         { $sort: { revenue: -1 } },
       ]),
 
@@ -399,18 +394,10 @@ router.get(
         { $sort: { _id: 1 } },
       ]),
 
-      // Revenue analytics: monthly view (last ~6 months) rather than daily —
-      // daily buckets over a real window are too many bars to read at a glance.
-      Enrollment.aggregate([
-        { $match: { status: "enrolled", enrolledAt: { $gte: sixMonthsAgo } } },
-        { $lookup: { from: "courses", localField: "courseId", foreignField: "_id", as: "course" } },
-        { $unwind: "$course" },
-        {
-          $group: {
-            _id: { $dateToString: { format: "%Y-%m", date: "$enrolledAt" } },
-            revenue: { $sum: { $ifNull: ["$course.price", 0] } },
-          },
-        },
+      // Revenue analytics: monthly totals of recorded payments, last ~6 months.
+      Payment.aggregate([
+        { $match: { status: "paid", createdAt: { $gte: sixMonthsAgo } } },
+        { $group: { _id: { $dateToString: { format: "%Y-%m", date: "$createdAt" } }, revenue: { $sum: "$amount" } } },
         { $sort: { _id: 1 } },
       ]),
     ]);

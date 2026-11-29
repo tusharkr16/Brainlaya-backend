@@ -29,6 +29,8 @@ router.post(
   asyncHandler(async (req, res) => {
     const course = await Course.findOne({ _id: req.body.courseId, status: "approved", deletedAt: null });
     if (!course) throw new AppError(404, "Course not found or not open for enrollment");
+    // Paid courses enroll through POST /api/payments/checkout, which records the payment.
+    if (course.price > 0) throw new AppError(402, "This course is paid. Use checkout to enroll");
 
     let enrollment = await Enrollment.findOne({ studentId: req.user.id, courseId: course._id });
     if (enrollment && enrollment.status === "enrolled") throw new AppError(409, "Already enrolled");

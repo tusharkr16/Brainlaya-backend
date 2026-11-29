@@ -11,6 +11,26 @@ const AppError = require("../utils/AppError");
 
 const router = express.Router();
 
+// GET /api/assignments/mine — student: assignments across enrolled courses with own submission status.
+router.get(
+  "/mine",
+  requireAuth,
+  requireRole("student"),
+  asyncHandler(async (req, res) => {
+    const enrollments = await Enrollment.find({ studentId: req.user.id, status: "enrolled" }).select("courseId");
+    const assignments = await Assignment.find({ courseId: { $in: enrollments.map((e) => e.courseId) } })
+      .sort({ dueDate: 1 })
+      .populate("courseId", "title category");
+    const subs = await Submission.find({ studentId: req.user.id, assignmentId: { $in: assignments.map((a) => a._id) } });
+    const byAssignment = new Map(subs.map((s) => [String(s.assignmentId), s]));
+    const data = assignments.map((a) => {
+      const s = byAssignment.get(String(a._id));
+      return { ...a.toObject(), submission: s ? { score: s.score, gradedAt: s.gradedAt, createdAt: s.createdAt } : null };
+    });
+    res.json({ success: true, message: "OK", data });
+  })
+);
+
 const assignmentSchema = z.object({
   courseId:    z.string().min(1),
   title:       z.string().trim().min(1).max(200),
